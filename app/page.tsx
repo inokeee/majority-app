@@ -15,8 +15,7 @@ import {
   Share2, 
   Check,
   Bookmark,
-  Flame,
-  Lock
+  Flame
 } from 'lucide-react';
 
 interface Question {
@@ -74,6 +73,11 @@ const cardVariants = {
 function MainFeed() {
   const searchParams = useSearchParams();
   const focusId = searchParams.get('focus');
+
+  const mainRef = useRef<HTMLElement | null>(null);
+  const touchStartYRef = useRef<number | null>(null);
+  const touchCurrentYRef = useRef<number | null>(null);
+  const ignoreSwipeRef = useRef<boolean>(false);
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -287,7 +291,6 @@ function MainFeed() {
         } catch (e) {}
       }
 
-      // 初回ロード時のみフィードを取得し、現在の表示位置を勝手に切り替えない
       if (!hasInitializedRef.current) {
         swipeDirRef.current = null;
         setSwipeDir(null);
@@ -453,7 +456,6 @@ function MainFeed() {
       setSwipeDir('prev');
       setCurrentIndex((prev) => prev - 1);
     } else {
-      // drag="y" の外側カードと競合しないよう、内側ラッパーで滑らかに壁バウンド
       setWallBumpTick((prev) => prev + 1);
     }
   };
@@ -467,13 +469,75 @@ function MainFeed() {
     }
   };
 
+  // iOS Safari での画面全体スクロール防止＆画面どこでも上下スワイプでお題移動
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const isInteractiveOrScrollable = (target: EventTarget | null) => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.closest("[data-scrollable='true']")) return true;
+      if (target.closest('button, a, input, textarea, select, [role="button"]')) return true;
+      return false;
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (isSheetOpen || e.touches.length !== 1) {
+        ignoreSwipeRef.current = true;
+        touchStartYRef.current = null;
+        touchCurrentYRef.current = null;
+        return;
+      }
+      ignoreSwipeRef.current = isInteractiveOrScrollable(e.target);
+      touchStartYRef.current = e.touches[0].clientY;
+      touchCurrentYRef.current = e.touches[0].clientY;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (isSheetOpen) return;
+      if (!isInteractiveOrScrollable(e.target) && e.cancelable) {
+        e.preventDefault();
+      }
+      if (!ignoreSwipeRef.current && e.touches.length === 1) {
+        touchCurrentYRef.current = e.touches[0].clientY;
+      }
+    };
+
+    const onTouchEnd = () => {
+      if (
+        !ignoreSwipeRef.current &&
+        touchStartYRef.current !== null &&
+        touchCurrentYRef.current !== null
+      ) {
+        const deltaY = touchCurrentYRef.current - touchStartYRef.current;
+        if (deltaY < -40) {
+          nextQuestion();
+        } else if (deltaY > 40) {
+          prevQuestion();
+        }
+      }
+      touchStartYRef.current = null;
+      touchCurrentYRef.current = null;
+      ignoreSwipeRef.current = false;
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+    };
+  }, [isSheetOpen, currentIndex, minIndex, finishedAll, questions]);
+
   const handleOpenCommentsModal = () => {
-    if (!userId) return;
     setIsSheetOpen(true);
   };
 
   const handlePostComment = async () => {
-    if (!newComment.trim() || !userId) return;
+    if (!newComment.trim()) return;
     const currentQ = questions[currentIndex];
     if (!currentQ) return;
     const currentVoteType = userVotes[currentQ.id] || 'agree';
@@ -501,8 +565,6 @@ function MainFeed() {
   };
 
   const handleLikeComment = async (commentId: string, currentLikes: number) => {
-    if (!userId) return;
-
     const alreadyLiked = !!likedCommentIds[commentId];
     const delta = alreadyLiked ? -1 : 1;
     const nextLikes = Math.max(0, (currentLikes || 0) + delta);
@@ -548,7 +610,7 @@ function MainFeed() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
+      <main className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
         <Sparkles className="w-8 h-8 text-indigo-400 animate-spin mb-2" />
         <p className="text-xs font-bold text-slate-400">お題を準備中...</p>
       </main>
@@ -559,17 +621,14 @@ function MainFeed() {
   const hasVoted = currentQ ? !!userVotes[currentQ.id] : false;
   const votedType = currentQ ? userVotes[currentQ.id] : null;
   const isBookmarked = currentQ ? !!bookmarkedIds[currentQ.id] : false;
-  const canViewResults = !!userId;
 
   const totalVotes = currentQ ? (currentQ.agree_count || 0) + (currentQ.disagree_count || 0) : 0;
   const agreePercent = totalVotes > 0 ? Math.round(((currentQ?.agree_count || 0) / totalVotes) * 100) : 50;
   const disagreePercent = 100 - agreePercent;
 
-  const votedBgClass = !canViewResults
-    ? 'bg-gradient-to-b from-indigo-950/50 via-slate-900/95 to-slate-950 border-indigo-500/40'
-    : votedType === 'agree' 
-      ? 'bg-gradient-to-b from-emerald-950/50 via-slate-900/95 to-slate-950 border-emerald-500/40' 
-      : 'bg-gradient-to-b from-rose-950/50 via-slate-900/95 to-slate-950 border-rose-500/40';
+  const votedBgClass = votedType === 'agree' 
+    ? 'bg-gradient-to-b from-emerald-950/50 via-slate-900/95 to-slate-950 border-emerald-500/40' 
+    : 'bg-gradient-to-b from-rose-950/50 via-slate-900/95 to-slate-950 border-rose-500/40';
 
   const renderCommentPreview = (targetChoice: 'agree' | 'disagree', isTopPosition: boolean) => {
     const isAgree = targetChoice === 'agree';
@@ -602,10 +661,13 @@ function MainFeed() {
   const bottomChoice = topChoice === 'agree' ? 'disagree' : 'agree';
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-between p-4 relative overflow-hidden font-sans select-none pb-16 pt-4">
+    <main
+      ref={mainRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center justify-between p-4 font-sans select-none pb-16 pt-4"
+    >
       
       {/* ヘッダー */}
-      <div className="w-full max-w-sm flex items-center justify-between z-20 px-2">
+      <div className="w-full max-w-sm flex items-center justify-between z-20 px-2 shrink-0">
         <div className="flex items-center gap-2.5 select-none">
           <img
             src="/images/Commoniche_logo.png"
@@ -630,8 +692,8 @@ function MainFeed() {
         </div>
       </div>
 
-      {/* 📱 メインコンテンツエリア */}
-      <div className="w-[330px] min-h-[520px] flex items-center justify-center relative my-auto">
+      {/* 📱 メインコンテンツエリア（位置固定） */}
+      <div className="w-[330px] max-w-full min-h-[520px] flex items-center justify-center relative my-auto shrink-0">
         {finishedAll || !currentQ ? (
           <div className="w-full min-h-[420px] rounded-3xl p-6 bg-slate-900/90 border border-slate-800 shadow-2xl flex flex-col items-center justify-center text-center space-y-3">
             <Sparkles className="w-9 h-9 text-indigo-400" />
@@ -754,47 +816,8 @@ function MainFeed() {
                       <span>ボタンをタップして回答 / 上下にスワイプでお題移動</span>
                     </div>
                   </div>
-                ) : !canViewResults ? (
-                  /* 未ログインで投票後：みんなの回答を見るにはログインが必要 */
-                  <motion.div
-                    initial={{ opacity: 0, y: 12 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.25, ease: 'easeOut' }}
-                    className="relative z-10 space-y-3"
-                  >
-                    <div className="bg-slate-950/80 border border-indigo-500/30 rounded-2xl p-4 text-center space-y-2.5 shadow-inner">
-                      <div className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 mx-auto">
-                        <Lock className="w-4 h-4" />
-                      </div>
-                      <p className="text-xs font-black text-white">
-                        回答を記録しました！
-                      </p>
-                      <p className="text-[11px] text-slate-300 leading-relaxed">
-                        みんなの回答割合や本音コメントを見るにはログインが必要です。未ログインで投稿したお題も、ログインすると自分の投稿として引き継がれます。
-                      </p>
-                      <div className="flex flex-col gap-1.5 pt-1">
-                        <Link
-                          href="/auth?mode=login"
-                          className="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-black transition text-center"
-                        >
-                          ログインしてみんなの回答を見る
-                        </Link>
-                        <Link
-                          href="/auth?mode=signup"
-                          className="w-full py-2 bg-slate-800 hover:bg-slate-700 text-indigo-200 border border-slate-700 rounded-xl text-xs font-bold transition text-center"
-                        >
-                          アカウントを作成する
-                        </Link>
-                      </div>
-                    </div>
-
-                    <div className="text-center text-[10px] font-bold text-slate-500 pt-0.5 flex items-center justify-center gap-1">
-                      <ChevronDown className="w-3 h-3 animate-bounce" />
-                      <span>下にスワイプして次のお題へ</span>
-                    </div>
-                  </motion.div>
                 ) : (
-                  /* ログイン済み投票後画面 */
+                  /* 投票後画面（ゲスト・ログイン問わず回答割合とコメントを表示） */
                   <motion.div 
                     initial={{ 
                       x: cardTransitionDir === 'agree' ? -80 : cardTransitionDir === 'disagree' ? 80 : 0, 
@@ -877,7 +900,7 @@ function MainFeed() {
 
       {/* コメントモーダル */}
       <AnimatePresence>
-        {isSheetOpen && canViewResults && (
+        {isSheetOpen && (
           <>
             <motion.div
               initial={{ opacity: 0 }}
@@ -908,7 +931,10 @@ function MainFeed() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              <div
+                data-scrollable="true"
+                className="flex-1 overflow-y-auto p-4 space-y-3"
+              >
                 {comments.map((comment) => {
                   const isAgree = comment.choice === 'agree';
                   const isLiked = !!likedCommentIds[comment.id];
@@ -951,26 +977,22 @@ function MainFeed() {
               </div>
 
               <div className="p-3 border-t border-slate-800 bg-slate-950 flex items-center gap-2">
-                {userId && (
-                  <>
-                    <input
-                      type="text"
-                      placeholder="あなたの本音を書く..."
-                      value={newComment}
-                      onChange={(e) => setNewComment(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handlePostComment()}
-                      maxLength={150}
-                      className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
-                    />
-                    <button
-                      onClick={handlePostComment}
-                      disabled={!newComment.trim() || isPostingComment}
-                      className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold flex items-center justify-center disabled:opacity-40 transition"
-                    >
-                      <Send className="w-4 h-4" />
-                    </button>
-                  </>
-                )}
+                <input
+                  type="text"
+                  placeholder="あなたの本音を書く..."
+                  value={newComment}
+                  onChange={(e) => setNewComment(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handlePostComment()}
+                  maxLength={150}
+                  className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+                <button
+                  onClick={handlePostComment}
+                  disabled={!newComment.trim() || isPostingComment}
+                  className="p-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold flex items-center justify-center disabled:opacity-40 transition"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
               </div>
             </motion.div>
           </>
@@ -984,7 +1006,7 @@ function MainFeed() {
 export default function Home() {
   return (
     <Suspense fallback={
-      <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
+      <main className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
         <Sparkles className="w-8 h-8 text-indigo-400 animate-spin mb-2" />
         <p className="text-xs font-bold text-slate-400">お題を準備中...</p>
       </main>
