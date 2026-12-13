@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useRef, Suspense } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useRouter, useSearchParams } from 'next/navigation'
 
@@ -84,7 +84,7 @@ function AuthForm() {
   }
 
   return (
-    <div className="w-full max-w-md bg-gray-900 border border-gray-800 rounded-2xl p-8 shadow-xl">
+    <div className="w-full max-w-md bg-gray-900 border border-gray-800 rounded-2xl p-8 shadow-xl select-none">
       <h1 className="text-2xl font-bold text-center mb-6">
         {isSignUp ? 'アカウント作成' : 'ログイン'}
       </h1>
@@ -129,6 +129,7 @@ function AuthForm() {
 
       <div className="text-center mt-6">
         <button
+          type="button"
           onClick={() => setIsSignUp(!isSignUp)}
           className="text-sm text-gray-400 hover:text-white underline"
         >
@@ -139,10 +140,35 @@ function AuthForm() {
   )
 }
 
-// 💡 ページ本体（Suspenseでラップする）
+// 💡 ページ本体（Suspenseでラップし、画面全体の上下スクロール・バウンスを固定）
 export default function AuthPage() {
+  const containerRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select')) {
+        return
+      }
+      if (e.cancelable) {
+        e.preventDefault()
+      }
+    }
+
+    el.addEventListener('touchmove', onTouchMove, { passive: false })
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove)
+    }
+  }, [])
+
   return (
-    <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6">
+    <div
+      ref={containerRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-black text-white flex flex-col items-center justify-center p-6"
+    >
       <Suspense fallback={<div className="text-gray-400 text-sm">読み込み中...</div>}>
         <AuthForm />
       </Suspense>
