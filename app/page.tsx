@@ -589,22 +589,24 @@ function MainFeed() {
   };
 
   const handleShareLink = () => {
-    if (!currentQ) return;
-    const shareUrl = `${window.location.origin}/?focus=${currentQ.id}`;
-    const text = [
-      '多数派はどっちか、コモニッチで確認しよう！',
-      '',
-      `「${currentQ.title}」`,
-      `⭕ ${currentQ.agree_label} vs ❌ ${currentQ.disagree_label}`,
-      '',
-      '#Commoniche #コモニッチ',
-      shareUrl,
-    ].join('\n');
+  if (!currentQ) return;
+  const shareUrl = `${window.location.origin}/?focus=${currentQ.id}`;
+  const text = [
+    '多数派はどっちか、コモニッチで確認しよう！',
+    '',
+    `「${currentQ.title}」`,
+    `⭕ ${currentQ.agree_label} vs ❌ ${currentQ.disagree_label}`,
+    '',
+    '#Commoniche #コモニッチ',
+    shareUrl,
+  ].join('\n');
 
-    navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
+  const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+  window.open(intentUrl, '_blank', 'noopener,noreferrer');
+
+  setCopied(true);
+  setTimeout(() => setCopied(false), 2000);
+};
 
   if (loading) {
     return (
