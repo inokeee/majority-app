@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
 import { Sparkles } from 'lucide-react';
@@ -9,10 +9,31 @@ const PENDING_QUESTIONS_KEY = 'commoniche_pending_question_ids';
 
 export default function CreateQuestion() {
   const router = useRouter();
+  const mainRef = useRef<HTMLElement | null>(null);
   const [title, setTitle] = useState('');
   const [agreeLabel, setAgreeLabel] = useState('');
   const [disagreeLabel, setDisagreeLabel] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest('textarea, input')) {
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -56,7 +77,6 @@ export default function CreateQuestion() {
           } catch {}
         }
 
-        // AIがスコアやベクトルをつけて保存されたお題のIDで閲覧画面へ遷移
         router.push(`/?focus=${result.data.id}`);
       }
     } catch (error: any) {
@@ -68,7 +88,10 @@ export default function CreateQuestion() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-4 pb-24 font-sans">
+    <main
+      ref={mainRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center justify-center p-4 pb-24 font-sans select-none"
+    >
       <form onSubmit={handleSubmit} className="w-full max-w-sm bg-slate-900/90 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-5">
         <div className="text-center space-y-1">
           <h1 className="text-base font-black text-white">お題を作成する</h1>

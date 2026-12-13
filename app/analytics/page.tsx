@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -244,6 +244,7 @@ const DIAGNOSIS_16_TYPES: Record<string, Type16Definition> = {
 };
 
 export default function AnalyticsPage() {
+  const mainRef = useRef<HTMLElement | null>(null);
   const [loading, setLoading] = useState(true);
   const [totalVoted, setTotalVoted] = useState(0);
   const [totalMajority, setTotalMajority] = useState(0);
@@ -254,6 +255,26 @@ export default function AnalyticsPage() {
   useEffect(() => {
     fetchAnalyticsData();
   }, []);
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest("[data-scrollable='true']")) {
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [loading]);
 
   const fetchAnalyticsData = async () => {
     setLoading(true);
@@ -266,7 +287,6 @@ export default function AnalyticsPage() {
 
     const userId = session.user.id;
 
-    // 1. ユーザーの累計スコア（total_axis_scores）を profiles から取得
     const { data: profileData } = await supabase
       .from('profiles')
       .select('total_axis_scores')
@@ -281,7 +301,6 @@ export default function AnalyticsPage() {
       });
     }
 
-    // 2. ログインユーザーの回答履歴（user_votes.selected_option）とお題の集計数を取得
     const { data: votesData, error } = await supabase
       .from('user_votes')
       .select(`
@@ -320,7 +339,7 @@ export default function AnalyticsPage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-slate-950 text-white flex items-center justify-center font-sans">
+      <main className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex items-center justify-center font-sans">
         <p className="text-sm font-bold text-indigo-400 animate-pulse">コモニッチ性格診断を計算中...</p>
       </main>
     );
@@ -328,7 +347,6 @@ export default function AnalyticsPage() {
 
   const overallRate = totalVoted > 0 ? Math.round((totalMajority / totalVoted) * 100) : 50;
 
-  // あなたの一般人度合いの判定
   const getOverallDiagnosis = (rate: number, total: number) => {
     if (total === 0) {
       return {
@@ -366,7 +384,6 @@ export default function AnalyticsPage() {
     };
   };
 
-  // 4軸（P/S - C/F - H/I - M/U）に基づいた16タイプ判定
   const get16TypePersonality = (): Type16Definition => {
     const d1 = axisScores.axis1 >= 0 ? 'P' : 'S';
     const d2 = axisScores.axis2 >= 0 ? 'C' : 'F';
@@ -381,78 +398,87 @@ export default function AnalyticsPage() {
   const personality = get16TypePersonality();
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center p-4 relative overflow-hidden font-sans select-none pb-28 pt-8">
+    <main
+      ref={mainRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center font-sans select-none"
+    >
       {/* 背景装飾 */}
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-80 h-80 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="w-full max-w-sm space-y-4 relative z-10">
-        {/* ヘッダー */}
-        <div className="text-center space-y-1 mb-2">
-          <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">COMMONICHE PERSONALITY</span>
-          <h1 className="text-xl font-black text-white">コモニッチ性格診断</h1>
-        </div>
+      {/* 内部スクロール領域 */}
+      <div
+        data-scrollable="true"
+        className="w-full h-full overflow-y-auto overscroll-contain flex flex-col items-center p-4 pt-8 pb-28 relative z-10"
+      >
+        <div className="w-full max-w-sm space-y-4">
+          {/* ヘッダー */}
+          <div className="text-center space-y-1 mb-2">
+            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest">COMMONICHE PERSONALITY</span>
+            <h1 className="text-xl font-black text-white">コモニッチ性格診断</h1>
+          </div>
 
-        {/* あなたの一般人度合いメインカード */}
-        <div className="bg-slate-900/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl border border-slate-800/80 text-center space-y-4 relative overflow-hidden">
-          <div>
-            <p className="text-[11px] font-bold text-slate-400 tracking-wider mb-1">あなたの一般人度合い</p>
-            <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-indigo-400 to-pink-500 tracking-tight my-1">
-              {totalVoted > 0 ? `${overallRate}%` : '-%'}
+          {/* あなたの一般人度合いメインカード */}
+          <div className="bg-slate-900/90 backdrop-blur-xl rounded-3xl p-6 shadow-2xl border border-slate-800/80 text-center space-y-4 relative overflow-hidden">
+            <div>
+              <p className="text-[11px] font-bold text-slate-400 tracking-wider mb-1">あなたの一般人度合い</p>
+              <div className="text-5xl font-black text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-indigo-400 to-pink-500 tracking-tight my-1">
+                {totalVoted > 0 ? `${overallRate}%` : '-%'}
+              </div>
+            </div>
+
+            <div className="bg-slate-950/80 p-4 rounded-2xl border border-slate-800/80 text-left space-y-1.5">
+              <h2 className="text-xs font-black text-white flex items-center gap-1.5">
+                <span>診断結果:</span> {diagnosis.title}
+              </h2>
+              <p className="text-[11px] text-slate-300 leading-relaxed font-medium">
+                {diagnosis.desc}
+              </p>
             </div>
           </div>
 
-          <div className="bg-slate-950/80 p-4 rounded-2xl border border-slate-800/80 text-left space-y-1.5">
-            <h2 className="text-xs font-black text-white flex items-center gap-1.5">
-              <span>診断結果:</span> {diagnosis.title}
-            </h2>
-            <p className="text-[11px] text-slate-300 leading-relaxed font-medium">
-              {diagnosis.desc}
-            </p>
-          </div>
-        </div>
-
-        {/* 🧠 コモニッチ性格診断カード */}
-        <div className="bg-gradient-to-b from-indigo-950/50 via-slate-900/90 to-slate-900 backdrop-blur-xl rounded-3xl p-6 shadow-2xl border border-indigo-500/30 space-y-3.5">
-          <div className="flex flex-col items-center text-center space-y-1.5">
-            <p className="text-[11px] font-bold text-indigo-300 tracking-wide">
-              世間でのあなたの立ち位置は
-            </p>
-            <h2 className="text-lg font-black text-amber-300 tracking-wide">
-              {personality.title}
-            </h2>
-            <div className="w-36 h-36 rounded-2xl overflow-hidden bg-slate-100 border-2 border-indigo-400/40 shadow-lg my-1 flex items-center justify-center">
-              <img
-                src={personality.imagePath}
-                alt={personality.title}
-                className="w-full h-full object-contain"
-              />
+          {/* 🧠 コモニッチ性格診断カード */}
+          <div className="bg-gradient-to-b from-indigo-950/50 via-slate-900/90 to-slate-900 backdrop-blur-xl rounded-3xl p-6 shadow-2xl border border-indigo-500/30 space-y-3.5">
+            <div className="flex flex-col items-center text-center space-y-1.5">
+              <p className="text-[11px] font-bold text-indigo-300 tracking-wide">
+                世間でのあなたの立ち位置は
+              </p>
+              <h2 className="text-lg font-black text-amber-300 tracking-wide">
+                {personality.title}
+              </h2>
+              <div className="w-36 h-36 rounded-2xl overflow-hidden bg-slate-100 border-2 border-indigo-400/40 shadow-lg my-1 flex items-center justify-center">
+                <img
+                  src={personality.imagePath}
+                  alt={personality.title}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <p className="text-[11px] font-bold text-indigo-200 leading-snug">
+                {personality.tagline}
+              </p>
+              <p className="text-[11px] text-slate-300 leading-relaxed font-medium text-left pt-0.5">
+                {personality.feature}
+              </p>
             </div>
-            <p className="text-[11px] font-bold text-indigo-200 leading-snug">
-              {personality.tagline}
-            </p>
-            <p className="text-[11px] text-slate-300 leading-relaxed font-medium text-left pt-0.5">
-              {personality.feature}
+
+            {/* 詳細診断を別画面（シート）で開くボタン */}
+            <button
+              onClick={() => setIsDetailOpen(true)}
+              className="w-full py-2.5 bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/40 text-indigo-200 rounded-xl text-xs font-black flex items-center justify-between px-3.5 transition active:scale-[0.99]"
+            >
+              <span className="flex items-center gap-1.5">
+                <span>もっと細かい人間特性を見る</span>
+              </span>
+              <ChevronRight className="w-4 h-4 text-indigo-300" />
+            </button>
+
+            <p className="text-[10px] text-slate-500 text-center leading-relaxed">
+              💡 お題に回答するとリアルタイムで診断結果が更新されます！
             </p>
           </div>
-
-          {/* 詳細診断を別画面（シート）で開くボタン */}
-          <button
-            onClick={() => setIsDetailOpen(true)}
-            className="w-full py-2.5 bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-400/40 text-indigo-200 rounded-xl text-xs font-black flex items-center justify-between px-3.5 transition active:scale-[0.99]"
-          >
-            <span className="flex items-center gap-1.5">
-              <span>もっと細かい人間特性を見る</span>
-            </span>
-            <ChevronRight className="w-4 h-4 text-indigo-300" />
-          </button>
-
-          <p className="text-[10px] text-slate-500 text-center leading-relaxed">
-            💡 お題に回答するとリアルタイムで診断結果が更新されます！
-          </p>
         </div>
       </div>
 
-      {/* 詳細モーダル（見出し・軸ラベルなし、段落を分けてコメントのみつらつら表示） */}
+      {/* 詳細モーダル */}
       <AnimatePresence>
         {isDetailOpen && (
           <>
@@ -484,7 +510,10 @@ export default function AnalyticsPage() {
                 </button>
               </div>
 
-              <div className="flex-1 overflow-y-auto p-4 space-y-4 pb-10">
+              <div
+                data-scrollable="true"
+                className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-4 pb-10"
+              >
                 <div className="rounded-2xl p-4 bg-gradient-to-br from-indigo-950/60 to-slate-950 border border-indigo-500/30 flex flex-col items-center text-center space-y-1.5">
                   <p className="text-[11px] font-bold text-indigo-300">
                     世間でのあなたの立ち位置は

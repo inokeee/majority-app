@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
-import { Sparkles, Heart, X, Flame, ChevronRight, Edit2, Trash2, AlertTriangle, Bookmark, Settings } from 'lucide-react';
+import { Sparkles, Heart, X, ChevronRight, Edit2, Trash2, AlertTriangle, Bookmark, Settings } from 'lucide-react';
 import Link from 'next/link';
 
 interface Question {
@@ -24,28 +24,46 @@ interface Comment {
 }
 
 export default function ProfilePage() {
+  const mainRef = useRef<HTMLElement | null>(null);
   const [userName, setUserName] = useState('ゲストユーザー');
   const [isEditingName, setIsEditingName] = useState(false);
   const [tempName, setTempName] = useState('');
 
-  // マイページのタブ：「投稿一覧」「保存」に絞る
   const [activeTab, setActiveTab] = useState<'myQuestions' | 'bookmarks'>('myQuestions');
 
   const [myQuestions, setMyQuestions] = useState<Question[]>([]);
   const [bookmarkQuestions, setBookmarkQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState(true);
   
-  // コメント詳細モーダル用
   const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null);
   const [questionComments, setQuestionComments] = useState<Comment[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
 
-  // 削除確認カスタムモーダル用の状態
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchAllProfileData();
   }, []);
+
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest("[data-scrollable='true']")) {
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, [loading]);
 
   const fetchAllProfileData = async () => {
     setLoading(true);
@@ -57,7 +75,6 @@ export default function ProfilePage() {
 
     const uid = session.user.id;
 
-    // 1. プロフィール名の取得
     const { data: profileData } = await supabase
       .from('profiles')
       .select('username')
@@ -69,7 +86,6 @@ export default function ProfilePage() {
       setTempName(profileData.username);
     }
 
-    // 2. 自分が投稿したお題の取得
     const { data: qData, error } = await supabase
       .from('questions')
       .select('*')
@@ -80,7 +96,6 @@ export default function ProfilePage() {
       setMyQuestions(qData);
     }
 
-    // 3. ブックマークの取得 (bookmarks から引く)
     const { data: bmData } = await supabase
       .from('bookmarks')
       .select('question_id')
@@ -128,7 +143,6 @@ export default function ProfilePage() {
     }
   };
 
-  // お題の完全削除処理
   const confirmDelete = async () => {
     if (deleteTargetId === null) return;
 
@@ -175,7 +189,7 @@ export default function ProfilePage() {
 
   if (loading) {
     return (
-      <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
+      <main className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center justify-center font-sans">
         <Sparkles className="w-8 h-8 text-indigo-400 animate-spin mb-2" />
         <p className="text-xs font-bold text-slate-400">マイページを読み込み中...</p>
       </main>
@@ -183,13 +197,15 @@ export default function ProfilePage() {
   }
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center p-4 pb-24 font-sans select-none relative">
+    <main
+      ref={mainRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center p-4 pb-20 font-sans select-none"
+    >
       
-      {/* ヘッダー（右上に設定ページへの導線を追加） */}
-      <div className="w-full max-w-sm flex items-center justify-between py-3 mb-4 border-b border-slate-800 px-1">
+      {/* ヘッダー（固定） */}
+      <div className="w-full max-w-sm flex items-center justify-between py-3 mb-4 border-b border-slate-800 px-1 shrink-0">
         <div className="w-8" />
         <div className="flex items-center gap-1.5">
-          
           <span className="text-xs font-black tracking-widest bg-gradient-to-r from-rose-400 to-amber-400 bg-clip-text text-transparent">
             MY PAGE
           </span>
@@ -203,8 +219,8 @@ export default function ProfilePage() {
         </Link>
       </div>
 
-      {/* ユーザー名＆編集エリア */}
-      <div className="w-full max-w-sm bg-slate-900/80 border border-slate-800 rounded-2xl p-4 mb-4 flex items-center justify-between shadow-lg">
+      {/* ユーザー名＆編集エリア（固定） */}
+      <div className="w-full max-w-sm bg-slate-900/80 border border-slate-800 rounded-2xl p-4 mb-4 flex items-center justify-between shadow-lg shrink-0">
         <div className="space-y-1">
           <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">ユーザー名</span>
           {isEditingName ? (
@@ -238,8 +254,8 @@ export default function ProfilePage() {
         )}
       </div>
 
-      {/* タブ切り替え（投稿一覧 / 保存） */}
-      <div className="w-full max-w-sm flex bg-slate-900 p-1 rounded-2xl border border-slate-800 mb-4">
+      {/* タブ切り替え（固定） */}
+      <div className="w-full max-w-sm flex bg-slate-900 p-1 rounded-2xl border border-slate-800 mb-4 shrink-0">
         <button
           onClick={() => setActiveTab('myQuestions')}
           className={`flex-1 py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition ${
@@ -260,8 +276,11 @@ export default function ProfilePage() {
         </button>
       </div>
 
-      {/* コンテンツエリア：タブに応じて切り替え */}
-      <div className="w-full max-w-sm space-y-3">
+      {/* コンテンツエリア：ここだけ内部スクロール可能 */}
+      <div
+        data-scrollable="true"
+        className="w-full max-w-sm flex-1 overflow-y-auto overscroll-contain space-y-3 pb-4"
+      >
         {activeTab === 'myQuestions' && (
           <>
             <h3 className="text-xs font-black text-slate-400 px-1 uppercase tracking-wider">
@@ -420,7 +439,10 @@ export default function ProfilePage() {
               </h3>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div
+              data-scrollable="true"
+              className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3"
+            >
               {loadingComments ? (
                 <div className="text-center py-10 text-xs text-slate-500">コメントを読み込み中...</div>
               ) : questionComments.length === 0 ? (

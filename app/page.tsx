@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
-import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase } from '@/lib/supabase';
 import { 
@@ -37,7 +36,7 @@ interface Question {
 interface Comment {
   id: string;
   question_id: string;
-  user_id: string;
+  user_id: string | null;
   content: string;
   choice: 'agree' | 'disagree';
   created_at: string;
@@ -469,7 +468,6 @@ function MainFeed() {
     }
   };
 
-  // iOS Safari での画面全体スクロール防止＆画面どこでも上下スワイプでお題移動
   useEffect(() => {
     const el = mainRef.current;
     if (!el) return;
@@ -692,10 +690,10 @@ function MainFeed() {
         </div>
       </div>
 
-      {/* 📱 メインコンテンツエリア（位置固定） */}
-      <div className="w-[330px] max-w-full min-h-[520px] flex items-center justify-center relative my-auto shrink-0">
+      {/* 📱 メインコンテンツエリア（お題の文字数に応じて自然に伸縮し、最大520pxまで） */}
+      <div className="w-[330px] max-w-full flex items-center justify-center relative my-auto shrink-0">
         {finishedAll || !currentQ ? (
-          <div className="w-full min-h-[420px] rounded-3xl p-6 bg-slate-900/90 border border-slate-800 shadow-2xl flex flex-col items-center justify-center text-center space-y-3">
+          <div className="w-full min-h-[340px] max-h-[520px] rounded-3xl p-6 bg-slate-900/90 border border-slate-800 shadow-2xl flex flex-col items-center justify-center text-center space-y-3">
             <Sparkles className="w-9 h-9 text-indigo-400" />
             <p className="text-sm font-black leading-relaxed text-white">
               お題をすべて読み切りました！次のお題が投票されるのを待ちましょう！
@@ -714,7 +712,7 @@ function MainFeed() {
               dragConstraints={{ top: 0, bottom: 0 }}
               dragElastic={0.2}
               onDragEnd={handleDragEnd}
-              className={`w-full h-full rounded-3xl shadow-2xl relative overflow-hidden touch-none transition-colors duration-500 ${
+              className={`w-full min-h-[330px] max-h-[520px] rounded-3xl shadow-2xl relative overflow-hidden touch-none transition-colors duration-500 ${
                 !hasVoted 
                   ? 'bg-gradient-to-r from-emerald-950/60 via-slate-900/95 to-rose-950/60 border border-slate-800' 
                   : votedBgClass + ' border'
@@ -736,8 +734,8 @@ function MainFeed() {
                       }
                     : { y: 0, scale: 1 }
                 }
-                className={`w-full h-full flex flex-col justify-between ${
-                  !hasVoted ? 'p-5' : 'p-4'
+                className={`w-full flex flex-col justify-between ${
+                  !hasVoted ? 'p-5 gap-4' : 'p-4 gap-2.5'
                 }`}
               >
                 {/* 上部：左にHotバッジ、右に投稿バッジ ＆ ブックマークボタン */}
@@ -773,10 +771,10 @@ function MainFeed() {
                   </div>
                 </div>
 
-                {/* お題タイトル */}
+                {/* お題タイトル（文字数に応じて自然に縦に伸びる） */}
                 <div
                   className={`text-center relative z-10 px-1 ${
-                    !hasVoted ? 'py-4 space-y-2 my-auto' : 'pt-1 pb-2'
+                    !hasVoted ? 'py-5' : 'pt-1 pb-1'
                   }`}
                 >
                   <h2
@@ -792,7 +790,7 @@ function MainFeed() {
 
                 {/* 未投票画面 */}
                 {!hasVoted ? (
-                  <div className="relative z-10 space-y-3 pt-2">
+                  <div className="relative z-10 space-y-3 pt-1">
                     <div className="flex items-center justify-center gap-4">
                       <button
                         onClick={() => handleVote('agree')}
@@ -817,7 +815,7 @@ function MainFeed() {
                     </div>
                   </div>
                 ) : (
-                  /* 投票後画面（ゲスト・ログイン問わず回答割合とコメントを表示） */
+                  /* 投票後画面 */
                   <motion.div 
                     initial={{ 
                       x: cardTransitionDir === 'agree' ? -80 : cardTransitionDir === 'disagree' ? 80 : 0, 
