@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -25,19 +25,14 @@ const CURRENT_Q_INDEX_KEY = 'majority_current_index';
 
 export default function SettingsPage() {
   const router = useRouter();
+  const mainRef = useRef<HTMLElement | null>(null);
   
-  // 💡 ログイン状態管理用
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
-
-  // 🔄 スキップ履歴リセット完了表示用
   const [resetDone, setResetDone] = useState(false);
-
-  // モーダル表示用 ('privacy' は別ページ化のため除外)
   const [modalType, setModalType] = useState<'terms' | 'contact' | 'deleteAccount' | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // 💡 画面読み込み時にログイン状態を確認
   useEffect(() => {
     const checkUserSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
@@ -47,7 +42,26 @@ export default function SettingsPage() {
     checkUserSession();
   }, []);
 
-  // 🔄 スキップしたお題のみリセット（投票済みは維持）
+  useEffect(() => {
+    const el = mainRef.current;
+    if (!el) return;
+
+    const onTouchMove = (e: TouchEvent) => {
+      const target = e.target;
+      if (target instanceof HTMLElement && target.closest("[data-scrollable='true']")) {
+        return;
+      }
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+    };
+
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => {
+      el.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
+
   const handleResetSkippedHistory = () => {
     try {
       sessionStorage.removeItem(SKIPPED_Q_IDS_KEY);
@@ -60,7 +74,6 @@ export default function SettingsPage() {
     }
   };
 
-  // 🚪 ログアウト処理
   const handleLogout = async () => {
     if (!isLoggedIn) return;
     await supabase.auth.signOut();
@@ -68,7 +81,6 @@ export default function SettingsPage() {
     router.push('/');
   };
 
-  // 🛑 アカウント完全削除処理
   const handleDeleteAccount = async () => {
     if (!isLoggedIn) return;
     setIsDeleting(true);
@@ -82,7 +94,7 @@ export default function SettingsPage() {
       await supabase.from('profiles').delete().eq('id', uid);
       
       await supabase.auth.signOut();
-      localStorage.clear(); // 保持データもクリア
+      localStorage.clear();
       sessionStorage.clear();
       setIsDeleting(false);
       setModalType(null);
@@ -91,10 +103,13 @@ export default function SettingsPage() {
   };
 
   return (
-    <main className="min-h-screen bg-slate-950 text-white flex flex-col items-center p-4 pb-24 font-sans select-none relative">
+    <main
+      ref={mainRef}
+      className="fixed inset-0 h-[100dvh] w-full overflow-hidden overscroll-none bg-slate-950 text-white flex flex-col items-center p-4 pb-24 font-sans select-none"
+    >
       
       {/* ヘッダー */}
-      <div className="w-full max-w-sm flex items-center justify-between z-20 px-2 pt-2 mb-6">
+      <div className="w-full max-w-sm flex items-center justify-between z-20 px-2 pt-2 mb-6 shrink-0">
         <div className="flex items-center gap-1.5">
           <span className="text-xs font-black tracking-widest bg-gradient-to-r from-rose-400 to-amber-400 bg-clip-text text-transparent">
             SETTINGS
@@ -105,7 +120,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="w-full max-w-sm space-y-5">
+      <div className="w-full max-w-sm space-y-5 overflow-y-auto overscroll-contain flex-1 pb-4" data-scrollable="true">
 
         {/* 🔄 閲覧・フィード操作 */}
         <div className="space-y-2">
@@ -159,7 +174,6 @@ export default function SettingsPage() {
               <ChevronRight className="w-4 h-4 text-slate-500" />
             </button>
 
-            {/* 🛡️ プライバシーポリシー（別ページへ直接リンク） */}
             <Link
               href="/privacy"
               className="w-full p-3.5 flex items-center justify-between hover:bg-slate-800/50 transition text-left block"
@@ -249,7 +263,7 @@ export default function SettingsPage() {
 
       </div>
 
-      {/* モーダル表示 (利用規約・お問い合わせ・アカウント削除) */}
+      {/* モーダル表示 */}
       {modalType && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-4 shadow-2xl relative max-h-[80vh] flex flex-col">
@@ -268,7 +282,7 @@ export default function SettingsPage() {
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto text-xs text-slate-300 leading-relaxed space-y-3 pr-1">
+            <div data-scrollable="true" className="flex-1 overflow-y-auto overscroll-contain text-xs text-slate-300 leading-relaxed space-y-3 pr-1">
               {modalType === 'terms' && (
                 <div className="space-y-2 text-[11px] text-slate-400">
                   <p>本サービス（MAJORITY）をご利用いただきありがとうございます。</p>

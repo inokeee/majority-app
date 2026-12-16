@@ -455,6 +455,8 @@ function MainFeed() {
       setSwipeDir('prev');
       setCurrentIndex((prev) => prev - 1);
     } else {
+      swipeDirRef.current = null;
+      setSwipeDir(null);
       setWallBumpTick((prev) => prev + 1);
     }
   };

@@ -65,16 +65,21 @@ export default function CreateQuestion() {
       }
 
       if (result.data) {
-        if (!currentUid && result.data.id) {
-          try {
-            const raw = localStorage.getItem(PENDING_QUESTIONS_KEY);
-            const parsed = raw ? JSON.parse(raw) : [];
-            const list: string[] = Array.isArray(parsed) ? parsed : [];
-            if (!list.includes(result.data.id)) {
-              list.push(result.data.id);
-              localStorage.setItem(PENDING_QUESTIONS_KEY, JSON.stringify(list));
-            }
-          } catch {}
+        if (!currentUid) {
+          if (result.data.id) {
+            try {
+              const raw = localStorage.getItem(PENDING_QUESTIONS_KEY);
+              const parsed = raw ? JSON.parse(raw) : [];
+              const list: string[] = Array.isArray(parsed) ? parsed : [];
+              if (!list.includes(result.data.id)) {
+                list.push(result.data.id);
+                localStorage.setItem(PENDING_QUESTIONS_KEY, JSON.stringify(list));
+              }
+            } catch {}
+          }
+          // 未ログインで投稿した場合はアカウント作成を促す画面へ遷移
+          router.push(`/auth?mode=signup&from=create&questionId=${result.data.id}`);
+          return;
         }
 
         router.push(`/?focus=${result.data.id}`);
@@ -106,7 +111,7 @@ export default function CreateQuestion() {
             onChange={(e) => setTitle(e.target.value)}
             placeholder="例: このアプリ、面白い？"
             rows={3}
-            className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 resize-none"
+            className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-3 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 resize-none"
           />
         </div>
 
@@ -119,7 +124,7 @@ export default function CreateQuestion() {
               value={agreeLabel}
               onChange={(e) => setAgreeLabel(e.target.value)}
               placeholder="例: 面白い！"
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
           <div className="space-y-1">
@@ -129,7 +134,7 @@ export default function CreateQuestion() {
               value={disagreeLabel}
               onChange={(e) => setDisagreeLabel(e.target.value)}
               placeholder="例: 面白くない..."
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-rose-500"
             />
           </div>
         </div>
