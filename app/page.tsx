@@ -77,6 +77,7 @@ function MainFeed() {
   const touchStartYRef = useRef<number | null>(null);
   const touchCurrentYRef = useRef<number | null>(null);
   const ignoreSwipeRef = useRef<boolean>(false);
+  const lastSwipeTimeRef = useRef<number>(0);
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -426,7 +427,19 @@ function MainFeed() {
     }
   };
 
+  const canTriggerSwipe = () => {
+    const now = Date.now();
+    if (now - lastSwipeTimeRef.current < 250) {
+      return false;
+    }
+    lastSwipeTimeRef.current = now;
+    return true;
+  };
+
   const nextQuestion = () => {
+    if (!canTriggerSwipe()) return;
+    if (finishedAll) return;
+
     setIsSheetOpen(false);
     const currentQ = questions[currentIndex];
     if (currentQ && !userVotes[currentQ.id]) {
@@ -445,6 +458,8 @@ function MainFeed() {
   };
 
   const prevQuestion = () => {
+    if (!canTriggerSwipe()) return;
+
     setIsSheetOpen(false);
     if (finishedAll) {
       setFinishedAll(false);
@@ -463,9 +478,9 @@ function MainFeed() {
 
   const handleDragEnd = (_: any, info: any) => {
     const offsetY = info.offset.y;
-    if (offsetY < -40) {
+    if (offsetY < -45) {
       nextQuestion();
-    } else if (offsetY > 40) {
+    } else if (offsetY > 45) {
       prevQuestion();
     }
   };
@@ -510,9 +525,9 @@ function MainFeed() {
         touchCurrentYRef.current !== null
       ) {
         const deltaY = touchCurrentYRef.current - touchStartYRef.current;
-        if (deltaY < -40) {
+        if (deltaY < -45) {
           nextQuestion();
-        } else if (deltaY > 40) {
+        } else if (deltaY > 45) {
           prevQuestion();
         }
       }
@@ -591,24 +606,24 @@ function MainFeed() {
   };
 
   const handleShareLink = () => {
-  if (!currentQ) return;
-  const shareUrl = `${window.location.origin}/?focus=${currentQ.id}`;
-  const text = [
-    '多数派はどっちか、コモニッチで確認しよう！',
-    '',
-    `「${currentQ.title}」`,
-    `⭕ ${currentQ.agree_label} vs ❌ ${currentQ.disagree_label}`,
-    '',
-    '#Commoniche #コモニッチ',
-    shareUrl,
-  ].join('\n');
+    if (!currentQ) return;
+    const shareUrl = `${window.location.origin}/?focus=${currentQ.id}`;
+    const text = [
+      '多数派はどっちか、コモニッチで確認しよう！',
+      '',
+      `「${currentQ.title}」`,
+      `⭕ ${currentQ.agree_label} vs ❌ ${currentQ.disagree_label}`,
+      '',
+      '#Commoniche #コモニッチ',
+      shareUrl,
+    ].join('\n');
 
-  const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
-  window.open(intentUrl, '_blank', 'noopener,noreferrer');
+    const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+    window.open(intentUrl, '_blank', 'noopener,noreferrer');
 
-  setCopied(true);
-  setTimeout(() => setCopied(false), 2000);
-};
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   if (loading) {
     return (
@@ -877,7 +892,7 @@ function MainFeed() {
                         onChange={(e) => setNewComment(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && handlePostComment()}
                         maxLength={150}
-                        className="flex-1 bg-transparent text-xs text-white placeholder-slate-500 focus:outline-none"
+                        className="flex-1 bg-transparent text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none"
                       />
                       <button
                         onClick={handlePostComment}
@@ -986,7 +1001,7 @@ function MainFeed() {
                   onChange={(e) => setNewComment(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && handlePostComment()}
                   maxLength={150}
-                  className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                  className="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
                 />
                 <button
                   onClick={handlePostComment}
