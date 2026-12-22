@@ -1,0 +1,285 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { Copy, Check, Sparkles, Share2, ArrowLeft, AlertCircle } from 'lucide-react';
+
+interface CreatedQuestion {
+  id: string;
+  title: string;
+  agree_label: string;
+  disagree_label: string;
+}
+
+const SECRET_STORAGE_KEY = 'commoniche_admin_seed_secret';
+
+const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題を5つピックアップし、他の説明文や挨拶は省いて以下のJSON配列形式だけで出力して。
+- title: 2択のお題（質問文・30文字前後）
+- agree_label: 賛成側の短いラベル（10文字以内）
+- disagree_label: 反対側の短いラベル（10文字以内）
+- agree_count: X上の反応をもとにした賛成側の票数目安（10〜80の整数）
+- disagree_count: X上の反応をもとにした反対側の票数目安（10〜80の整数）
+- agree_comments: 賛成派の代表的な意見の要約（2件・配列）
+- disagree_comments: 反対派の代表的な意見の要約（2件・配列）
+
+出力例:
+[
+  {
+    "title": "〇〇はアリ？ナシ？",
+    "agree_label": "アリ！",
+    "disagree_label": "ナシ...",
+    "agree_count": 38,
+    "disagree_count": 29,
+    "agree_comments": ["〇〇というメリットが大きいと思う", "個人的には賛成派"],
+    "disagree_comments": ["××が気になるので反対", "もう少し慎重にすべき"]
+  }
+]`;
+
+function extractJsonArray(raw: string): any[] {
+  let cleaned = raw.trim();
+  // ```json ... ``` で囲まれていても自動で中身を取り出す
+  const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (codeBlockMatch && codeBlockMatch[1]) {
+    cleaned = codeBlockMatch[1].trim();
+  }
+  // 最初の [ から最後の ] までを切り出す
+  const start = cleaned.indexOf('[');
+  const end = cleaned.lastIndexOf(']');
+  if (start !== -1 && end !== -1 && end > start) {
+    cleaned = cleaned.slice(start, end + 1);
+  }
+  const parsed = JSON.parse(cleaned);
+  return Array.isArray(parsed) ? parsed : [parsed];
+}
+
+export default function AdminSeedPage() {
+  const [secret, setSecret] = useState('');
+  const [jsonText, setJsonText] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [createdList, setCreatedList] = useState<CreatedQuestion[]>([]);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SECRET_STORAGE_KEY);
+      if (saved) setSecret(saved);
+    } catch {}
+  }, []);
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(GROK_PROMPT);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2000);
+    } catch {
+      alert('コピーに失敗しました');
+    }
+  };
+
+  const handleSubmit = async () => {
+    setErrorMsg(null);
+    if (!secret.trim()) {
+      setErrorMsg('管理者用の合言葉を入力してください');
+      return;
+    }
+    if (!jsonText.trim()) {
+      setErrorMsg('GrokからコピーしたJSONを貼り付けてください');
+      return;
+    }
+
+    let items: any[];
+    try {
+      items = extractJsonArray(jsonText);
+    } catch {
+      setErrorMsg('JSONの読み取りに失敗しました。Grokの出力が途中で切れていないか確認してください。');
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/admin/seed-bulk', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-secret': secret.trim(),
+        },
+        body: JSON.stringify({ items }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || '登録に失敗しました');
+        return;
+      }
+
+      try {
+        localStorage.setItem(SECRET_STORAGE_KEY, secret.trim());
+      } catch {}
+
+      setCreatedList(data.created || []);
+      setJsonText('');
+    } catch (e: any) {
+      setErrorMsg(e?.message || '通信エラーが発生しました');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleCopyLink = async (q: CreatedQuestion) => {
+    const url = `${window.location.origin}/?focus=${q.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedId(q.id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      alert(url);
+    }
+  };
+
+  const handleOpenX = (q: CreatedQuestion) => {
+    const shareUrl = `${window.location.origin}/?focus=${q.id}`;
+    const text = [
+      '多数派はどっちか、コモニッチで確認しよう！',
+      '',
+      `「${q.title}」`,
+      `⭕ ${q.agree_label} vs ❌ ${q.disagree_label}`,
+      '',
+      '#Commoniche #コモニッチ',
+      shareUrl,
+    ].join('\n');
+    const intentUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+    window.open(intentUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  return (
+    <main className="min-h-[100dvh] bg-slate-950 text-white p-4 pb-24 font-sans">
+      <div className="max-w-md mx-auto space-y-5">
+        {/* ヘッダー */}
+        <div className="flex items-center justify-between pt-2">
+          <Link
+            href="/"
+            className="flex items-center gap-1 text-xs font-bold text-slate-400 hover:text-white"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>閲覧に戻る</span>
+          </Link>
+          <span className="text-[11px] font-black tracking-wider text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 px-2.5 py-1 rounded-full">
+            ADMIN SEED
+          </span>
+        </div>
+
+        {/* 1. Grok用プロンプトコピー */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-2.5">
+          <p className="text-xs font-black text-white">① Grok用プロンプトをコピー</p>
+          <button
+            onClick={handleCopyPrompt}
+            className="w-full py-2.5 bg-slate-800 hover:bg-slate-700 text-indigo-300 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 transition active:scale-[0.98]"
+          >
+            {copiedPrompt ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400" />
+                <span className="text-emerald-400">コピーしました！Grokに貼ってください</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                <span>Grokに投げる質問文をコピー</span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* 2. JSON貼り付け＆登録 */}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+          <p className="text-xs font-black text-white">② JSONを貼り付けて一括投稿</p>
+
+          <div className="space-y-1">
+            <label className="text-[10px] font-bold text-slate-400">
+              合言葉（初回のみ入力・スマホに自動保存）
+            </label>
+            <input
+              type="password"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+              placeholder="ADMIN_SEED_SECRET"
+              className="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-base sm:text-xs text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <textarea
+            value={jsonText}
+            onChange={(e) => setJsonText(e.target.value)}
+            placeholder="ここにGrokの返答をまるごとコピペ（```json ... ``` のままでもOK）"
+            rows={7}
+            className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-base sm:text-xs font-mono text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-none"
+          />
+
+          {errorMsg && (
+            <div className="flex items-start gap-2 text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/30 rounded-xl p-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          <button
+            onClick={handleSubmit}
+            disabled={isSubmitting}
+            className="w-full py-3.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 text-white font-black rounded-xl text-xs shadow-lg transition flex items-center justify-center gap-1.5"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>{isSubmitting ? '登録中...' : 'お題＋比率＋コメントを一括登録する'}</span>
+          </button>
+        </div>
+
+        {/* 3. 登録完了後のX用リンク一覧 */}
+        {createdList.length > 0 && (
+          <div className="space-y-2.5">
+            <p className="text-xs font-black text-emerald-400 px-1">
+              ✅ {createdList.length}件のお題を登録しました！
+            </p>
+            {createdList.map((q) => (
+              <div
+                key={q.id}
+                className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 space-y-2.5"
+              >
+                <p className="text-xs font-bold text-white leading-snug">{q.title}</p>
+                <div className="flex gap-2 text-[10px] text-slate-400">
+                  <span>⭕ {q.agree_label}</span>
+                  <span>/</span>
+                  <span>❌ {q.disagree_label}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleCopyLink(q)}
+                    className="py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                  >
+                    {copiedId === q.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                        <span className="text-emerald-400">コピー済</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>リンクをコピー</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    onClick={() => handleOpenX(q)}
+                    className="py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>Xで投稿</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
