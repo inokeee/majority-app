@@ -35,27 +35,126 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
   }
 ]`;
 
-function normalizeJsonText(input: string): string {
+function sanitizeQuotesAndPunctuation(input: string): string {
   return input
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '')
     .replace(/[\u201C\u201D\u201E\u201F\u301D\u301E\u301F\uFF02]/g, '"')
     .replace(/[\u2018\u2019\u201A\u201B\uFF07]/g, "'")
     .replace(/\uFF0C/g, ',')
-    .replace(/\uFF1A/g, ':')
-    .replace(/,\s*([\]}])/g, '$1')
-    .trim();
+    .replace(/\uFF1A/g, ':');
 }
 
-function extractJsonArray(raw: string): { items: any[]; preview: string } {
-  let cleaned = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+function escapeRawNewlinesInStrings(input: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
 
-  // ```json ... ``` で囲まれていても自動で中身を取り出す
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+    if (inString && (ch === '\n' || ch === '\r')) {
+      if (ch === '\r' && input[i + 1] === '\n') i++;
+      out += '\\n';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function removeTrailingCommasOutsideStrings(input: string): string {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      out += ch;
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      out += ch;
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      out += ch;
+      continue;
+    }
+    if (!inString && ch === ',') {
+      let j = i + 1;
+      while (j < input.length && /\s/.test(input[j])) j++;
+      if (input[j] === '}' || input[j] === ']') {
+        continue;
+      }
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function splitTopLevelObjects(arrayBody: string): string[] {
+  const objects: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < arrayBody.length; i++) {
+    const ch = arrayBody[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') {
+      inString = !inString;
+      continue;
+    }
+    if (inString) continue;
+
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 0 && start !== -1) {
+        objects.push(arrayBody.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+  return objects;
+}
+
+function extractJsonArray(raw: string): { items: any[]; rescuedCount: number; failedChunks: number } {
+  let cleaned = sanitizeQuotesAndPunctuation(raw).trim();
+
   const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (codeBlockMatch && codeBlockMatch[1]) {
     cleaned = codeBlockMatch[1].trim();
   }
 
-  // 最初の [ から最後の ] までを切り出す（単一オブジェクトなら { ... } を配列化）
   const startArr = cleaned.indexOf('[');
   const endArr = cleaned.lastIndexOf(']');
   if (startArr !== -1 && endArr !== -1 && endArr > startArr) {
@@ -68,15 +167,34 @@ function extractJsonArray(raw: string): { items: any[]; preview: string } {
     }
   }
 
-  cleaned = normalizeJsonText(cleaned);
+  cleaned = removeTrailingCommasOutsideStrings(escapeRawNewlinesInStrings(cleaned));
 
   try {
     const parsed = JSON.parse(cleaned);
     const items = Array.isArray(parsed) ? parsed : [parsed];
-    return { items, preview: cleaned.slice(0, 120) };
-  } catch (err: any) {
-    const preview = cleaned.slice(0, 120);
-    throw new Error(`${err?.message || 'JSON.parse失敗'} / 先頭: ${preview}`);
+    return { items, rescuedCount: 0, failedChunks: 0 };
+  } catch (arrayErr: any) {
+    const inner = cleaned.startsWith('[') && cleaned.endsWith(']') ? cleaned.slice(1, -1) : cleaned;
+    const chunks = splitTopLevelObjects(inner);
+    const items: any[] = [];
+    let failedChunks = 0;
+
+    for (const chunk of chunks) {
+      try {
+        const normalizedChunk = removeTrailingCommasOutsideStrings(
+          escapeRawNewlinesInStrings(sanitizeQuotesAndPunctuation(chunk))
+        );
+        items.push(JSON.parse(normalizedChunk));
+      } catch {
+        failedChunks++;
+      }
+    }
+
+    if (items.length > 0) {
+      return { items, rescuedCount: items.length, failedChunks };
+    }
+
+    throw new Error(`${arrayErr?.message || 'JSON.parse失敗'} / 先頭: ${cleaned.slice(0, 140)}`);
   }
 }
 
@@ -85,6 +203,7 @@ export default function AdminSeedPage() {
   const [jsonText, setJsonText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [createdList, setCreatedList] = useState<CreatedQuestion[]>([]);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -108,6 +227,7 @@ export default function AdminSeedPage() {
 
   const handleSubmit = async () => {
     setErrorMsg(null);
+    setNoticeMsg(null);
     if (!secret.trim()) {
       setErrorMsg('管理者用の合言葉を入力してください');
       return;
@@ -118,11 +238,21 @@ export default function AdminSeedPage() {
     }
 
     let items: any[];
+    let rescuedCount = 0;
+    let failedChunks = 0;
     try {
-      ({ items } = extractJsonArray(jsonText));
+      ({ items, rescuedCount, failedChunks } = extractJsonArray(jsonText));
     } catch (err: any) {
       setErrorMsg(`JSONの読み取りに失敗しました: ${err?.message || '不明なエラー'}`);
       return;
+    }
+
+    if (rescuedCount > 0) {
+      setNoticeMsg(
+        failedChunks > 0
+          ? `一部崩れを除外して ${items.length}件を救済抽出しました（${failedChunks}件スキップ）。`
+          : `配列の軽微な崩れを自動修復して ${items.length}件を抽出しました。`
+      );
     }
 
     setIsSubmitting(true);
@@ -184,7 +314,6 @@ export default function AdminSeedPage() {
   return (
     <main className="min-h-[100dvh] bg-slate-950 text-white p-4 pb-24 font-sans">
       <div className="max-w-md mx-auto space-y-5">
-        {/* ヘッダー */}
         <div className="flex items-center justify-between pt-2">
           <Link
             href="/"
@@ -198,7 +327,6 @@ export default function AdminSeedPage() {
           </span>
         </div>
 
-        {/* 1. Grok用プロンプトコピー */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-2.5">
           <p className="text-xs font-black text-white">① Grok用プロンプトをコピー</p>
           <button
@@ -219,7 +347,6 @@ export default function AdminSeedPage() {
           </button>
         </div>
 
-        {/* 2. JSON貼り付け＆登録 */}
         <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
           <p className="text-xs font-black text-white">② JSONを貼り付けて一括投稿</p>
 
@@ -244,6 +371,12 @@ export default function AdminSeedPage() {
             className="w-full bg-slate-950 border border-slate-800 rounded-xl p-3 text-base sm:text-xs font-mono text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 resize-none"
           />
 
+          {noticeMsg && (
+            <div className="text-[11px] text-amber-300 bg-amber-950/40 border border-amber-500/30 rounded-xl p-2.5">
+              {noticeMsg}
+            </div>
+          )}
+
           {errorMsg && (
             <div className="flex items-start gap-2 text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/30 rounded-xl p-2.5 break-all">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -261,7 +394,6 @@ export default function AdminSeedPage() {
           </button>
         </div>
 
-        {/* 3. 登録完了後のX用リンク一覧 */}
         {createdList.length > 0 && (
           <div className="space-y-2.5">
             <p className="text-xs font-black text-emerald-400 px-1">
