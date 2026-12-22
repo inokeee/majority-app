@@ -35,11 +35,19 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
   }
 ]`;
 
-function extractJsonArray(raw: string): any[] {
-  let cleaned = raw.trim();
-  cleaned = raw
-    .trim()
-    .replace(/[\u200B-\u200D\uFEFF]/g, '');
+function normalizeJsonText(input: string): string {
+  return input
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[\u201C\u201D\u201E\u201F\u301D\u301E\u301F\uFF02]/g, '"')
+    .replace(/[\u2018\u2019\u201A\u201B\uFF07]/g, "'")
+    .replace(/\uFF0C/g, ',')
+    .replace(/\uFF1A/g, ':')
+    .replace(/,\s*([\]}])/g, '$1')
+    .trim();
+}
+
+function extractJsonArray(raw: string): { items: any[]; preview: string } {
+  let cleaned = raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
 
   // ```json ... ``` で囲まれていても自動で中身を取り出す
   const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -47,25 +55,29 @@ function extractJsonArray(raw: string): any[] {
     cleaned = codeBlockMatch[1].trim();
   }
 
-  // 全角クォート・全角カンマ・全角コロンを半角に正規化
-  cleaned = cleaned
-    .replace(/[\u201c\u201d\uFF02]/g, '"')
-    .replace(/[\u2018\u2019\uFF07]/g, "'")
-    .replace(/\uFF0C/g, ',')
-    .replace(/\uFF1A/g, ':');
-
-  // 最初の [ から最後の ] までを切り出す
-  const start = cleaned.indexOf('[');
-  const end = cleaned.lastIndexOf(']');
-  if (start !== -1 && end !== -1 && end > start) {
-    cleaned = cleaned.slice(start, end + 1);
+  // 最初の [ から最後の ] までを切り出す（単一オブジェクトなら { ... } を配列化）
+  const startArr = cleaned.indexOf('[');
+  const endArr = cleaned.lastIndexOf(']');
+  if (startArr !== -1 && endArr !== -1 && endArr > startArr) {
+    cleaned = cleaned.slice(startArr, endArr + 1);
+  } else {
+    const startObj = cleaned.indexOf('{');
+    const endObj = cleaned.lastIndexOf('}');
+    if (startObj !== -1 && endObj !== -1 && endObj > startObj) {
+      cleaned = `[${cleaned.slice(startObj, endObj + 1)}]`;
+    }
   }
 
-  // 配列・オブジェクト末尾の余分なカンマを除去
-  cleaned = cleaned.replace(/,\s*([\]}])/g, '$1');
+  cleaned = normalizeJsonText(cleaned);
 
-  const parsed = JSON.parse(cleaned);
-  return Array.isArray(parsed) ? parsed : [parsed];
+  try {
+    const parsed = JSON.parse(cleaned);
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    return { items, preview: cleaned.slice(0, 120) };
+  } catch (err: any) {
+    const preview = cleaned.slice(0, 120);
+    throw new Error(`${err?.message || 'JSON.parse失敗'} / 先頭: ${preview}`);
+  }
 }
 
 export default function AdminSeedPage() {
@@ -107,7 +119,7 @@ export default function AdminSeedPage() {
 
     let items: any[];
     try {
-      items = extractJsonArray(jsonText);
+      ({ items } = extractJsonArray(jsonText));
     } catch (err: any) {
       setErrorMsg(`JSONの読み取りに失敗しました: ${err?.message || '不明なエラー'}`);
       return;
@@ -233,7 +245,7 @@ export default function AdminSeedPage() {
           />
 
           {errorMsg && (
-            <div className="flex items-start gap-2 text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/30 rounded-xl p-2.5">
+            <div className="flex items-start gap-2 text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/30 rounded-xl p-2.5 break-all">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{errorMsg}</span>
             </div>
