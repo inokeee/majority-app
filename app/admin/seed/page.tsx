@@ -37,17 +37,30 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
 
 function extractJsonArray(raw: string): any[] {
   let cleaned = raw.trim();
+
   // ```json ... ``` で囲まれていても自動で中身を取り出す
   const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (codeBlockMatch && codeBlockMatch[1]) {
     cleaned = codeBlockMatch[1].trim();
   }
+
+  // 全角クォート・全角カンマ・全角コロンを半角に正規化
+  cleaned = cleaned
+    .replace(/[\u201c\u201d\uFF02]/g, '"')
+    .replace(/[\u2018\u2019\uFF07]/g, "'")
+    .replace(/\uFF0C/g, ',')
+    .replace(/\uFF1A/g, ':');
+
   // 最初の [ から最後の ] までを切り出す
   const start = cleaned.indexOf('[');
   const end = cleaned.lastIndexOf(']');
   if (start !== -1 && end !== -1 && end > start) {
     cleaned = cleaned.slice(start, end + 1);
   }
+
+  // 配列・オブジェクト末尾の余分なカンマを除去
+  cleaned = cleaned.replace(/,\s*([\]}])/g, '$1');
+
   const parsed = JSON.parse(cleaned);
   return Array.isArray(parsed) ? parsed : [parsed];
 }
