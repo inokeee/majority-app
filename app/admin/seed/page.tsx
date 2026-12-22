@@ -35,7 +35,7 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
   }
 ]`;
 
-function sanitizeQuotesAndPunctuation(input: string): string {
+function normalizeText(input: string): string {
   return input
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '')
     .replace(/[\u201C\u201D\u201E\u201F\u301D\u301E\u301F\uFF02]/g, '"')
@@ -110,45 +110,64 @@ function removeTrailingCommasOutsideStrings(input: string): string {
   return out;
 }
 
-function splitTopLevelObjects(arrayBody: string): string[] {
-  const objects: string[] = [];
-  let depth = 0;
-  let start = -1;
-  let inString = false;
-  let escaped = false;
-
-  for (let i = 0; i < arrayBody.length; i++) {
-    const ch = arrayBody[i];
-    if (escaped) {
-      escaped = false;
-      continue;
-    }
-    if (ch === '\\') {
-      escaped = true;
-      continue;
-    }
-    if (ch === '"') {
-      inString = !inString;
-      continue;
-    }
-    if (inString) continue;
-
-    if (ch === '{') {
-      if (depth === 0) start = i;
-      depth++;
-    } else if (ch === '}') {
-      depth--;
-      if (depth === 0 && start !== -1) {
-        objects.push(arrayBody.slice(start, i + 1));
-        start = -1;
-      }
-    }
+function extractStringArrayByKey(block: string, key: string): string[] {
+  const match = block.match(new RegExp(`"?${key}"?\\s*:\\s*\\[([\\s\\S]*?)\\]`));
+  if (!match || !match[1]) return [];
+  const rawList = match[1];
+  const results: string[] = [];
+  const re = /"([^"]*)"/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(rawList)) !== null) {
+    const val = m[1].trim();
+    if (val) results.push(val);
   }
-  return objects;
+  return results;
 }
 
-function extractJsonArray(raw: string): { items: any[]; rescuedCount: number; failedChunks: number } {
-  let cleaned = sanitizeQuotesAndPunctuation(raw).trim();
+function extractNumberByKey(block: string, key: string, fallback: number): number {
+  const match = block.match(new RegExp(`"?${key}"?\\s*:\\s*(\\d+)`));
+  if (!match || !match[1]) return fallback;
+  const num = Number(match[1]);
+  return Number.isFinite(num) ? num : fallback;
+}
+
+function extractStringByKey(block: string, key: string): string {
+  const match = block.match(new RegExp(`"?${key}"?\\s*:\\s*"([^"]*)"`));
+  return match && match[1] ? match[1].trim() : '';
+}
+
+function rescueObjectsByPattern(text: string): any[] {
+  // "title" を起点にオブジェクト境界をざっくり分割
+  const parts = text.split(/(?="?\s*title"?\s*:)/);
+  const items: any[] = [];
+
+  for (const part of parts) {
+    if (!/title/i.test(part)) continue;
+    const title = extractStringByKey(part, 'title');
+    const agreeLabel = extractStringByKey(part, 'agree_label');
+    const disagreeLabel = extractStringByKey(part, 'disagree_label');
+    if (!title || !agreeLabel || !disagreeLabel) continue;
+
+    items.push({
+      title,
+      agree_label: agreeLabel,
+      disagree_label: disagreeLabel,
+      agree_count: extractNumberByKey(part, 'agree_count', 50),
+      disagree_count: extractNumberByKey(part, 'disagree_count', 50),
+      agree_comments: extractStringArrayByKey(part, 'agree_comments'),
+      disagree_comments: extractStringArrayByKey(part, 'disagree_comments'),
+    });
+  }
+
+  return items;
+}
+
+function extractJsonArray(raw: string): {
+  items: any[];
+  rescuedCount: number;
+  failedChunks: number;
+} {
+  let cleaned = normalizeText(raw).trim();
 
   const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (codeBlockMatch && codeBlockMatch[1]) {
@@ -174,17 +193,49 @@ function extractJsonArray(raw: string): { items: any[]; rescuedCount: number; fa
     const items = Array.isArray(parsed) ? parsed : [parsed];
     return { items, rescuedCount: 0, failedChunks: 0 };
   } catch (arrayErr: any) {
+    // 1. オブジェクト単位のJSON.parse救済
     const inner = cleaned.startsWith('[') && cleaned.endsWith(']') ? cleaned.slice(1, -1) : cleaned;
-    const chunks = splitTopLevelObjects(inner);
+    const chunks: string[] = [];
+    let depth = 0;
+    let start = -1;
+    let inString = false;
+    let escaped = false;
+
+    for (let i = 0; i < inner.length; i++) {
+      const ch = inner[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        continue;
+      }
+      if (inString) continue;
+      if (ch === '{') {
+        if (depth === 0) start = i;
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0 && start !== -1) {
+          chunks.push(inner.slice(start, i + 1));
+          start = -1;
+        }
+      }
+    }
+
     const items: any[] = [];
     let failedChunks = 0;
-
     for (const chunk of chunks) {
       try {
-        const normalizedChunk = removeTrailingCommasOutsideStrings(
-          escapeRawNewlinesInStrings(sanitizeQuotesAndPunctuation(chunk))
+        const normChunk = removeTrailingCommasOutsideStrings(
+          escapeRawNewlinesInStrings(normalizeText(chunk))
         );
-        items.push(JSON.parse(normalizedChunk));
+        items.push(JSON.parse(normChunk));
       } catch {
         failedChunks++;
       }
@@ -192,6 +243,12 @@ function extractJsonArray(raw: string): { items: any[]; rescuedCount: number; fa
 
     if (items.length > 0) {
       return { items, rescuedCount: items.length, failedChunks };
+    }
+
+    // 2. 最終手段：キー単位で直接抽出
+    const patternItems = rescueObjectsByPattern(cleaned);
+    if (patternItems.length > 0) {
+      return { items: patternItems, rescuedCount: patternItems.length, failedChunks: 0 };
     }
 
     throw new Error(`${arrayErr?.message || 'JSON.parse失敗'} / 先頭: ${cleaned.slice(0, 140)}`);
