@@ -37,6 +37,9 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
 
 function extractJsonArray(raw: string): any[] {
   let cleaned = raw.trim();
+  cleaned = raw
+    .trim()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '');
 
   // ```json ... ``` で囲まれていても自動で中身を取り出す
   const codeBlockMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -105,8 +108,8 @@ export default function AdminSeedPage() {
     let items: any[];
     try {
       items = extractJsonArray(jsonText);
-    } catch {
-      setErrorMsg('JSONの読み取りに失敗しました。Grokの出力が途中で切れていないか確認してください。');
+    } catch (err: any) {
+      setErrorMsg(`JSONの読み取りに失敗しました: ${err?.message || '不明なエラー'}`);
       return;
     }
 
