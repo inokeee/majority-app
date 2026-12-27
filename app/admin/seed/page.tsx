@@ -14,24 +14,30 @@ interface CreatedQuestion {
 const SECRET_STORAGE_KEY = 'commoniche_admin_seed_secret';
 
 const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題を5つピックアップし、他の説明文や挨拶は省いて以下のJSON配列形式だけで出力して。
-- title: 2択のお題（質問文・30文字前後）
-- agree_label: 賛成側の短いラベル（10文字以内）
-- disagree_label: 反対側の短いラベル（10文字以内）
+- title: 2択のお題（何が論点か一目でわかる質問文・30〜45文字）
+- agree_label: 賛成側のラベル（投票後1行表示でも伝わる表現・8〜14文字）
+- disagree_label: 反対側のラベル（投票後1行表示でも伝わる表現・8〜14文字）
 - agree_count: X上の反応をもとにした賛成側の票数目安（10〜80の整数）
 - disagree_count: X上の反応をもとにした反対側の票数目安（10〜80の整数）
-- agree_comments: 賛成派の代表的な意見の要約（2件・配列）
-- disagree_comments: 反対派の代表的な意見の要約（2件・配列）
+- agree_comments: 賛成派の代表的な意見の要約（2件・配列・各35〜55文字で結論と理由を入れる）
+- disagree_comments: 反対派の代表的な意見の要約（2件・配列・各35〜55文字で結論と理由を入れる）
 
 出力例:
 [
   {
-    "title": "〇〇はアリ？ナシ？",
-    "agree_label": "アリ！",
-    "disagree_label": "ナシ...",
-    "agree_count": 38,
-    "disagree_count": 29,
-    "agree_comments": ["〇〇というメリットが大きいと思う", "個人的には賛成派"],
-    "disagree_comments": ["××が気になるので反対", "もう少し慎重にすべき"]
+    "title": "衆院の比例定数31削減は賛成？反対？",
+    "agree_label": "削減に賛成",
+    "disagree_label": "慎重・反対",
+    "agree_count": 42,
+    "disagree_count": 55,
+    "agree_comments": [
+      "歳費や議会コストを抑える改革としてまず進めるべき",
+      "定数削減で政治の効率化と緊張感につながると思う"
+    ],
+    "disagree_comments": [
+      "地方や少数意見の受け皿が減り民意が反映されにくい",
+      "定数よりも議員特権や制度改革を先に議論すべき"
+    ]
   }
 ]`;
 
