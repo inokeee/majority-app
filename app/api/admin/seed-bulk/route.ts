@@ -67,6 +67,7 @@ export async function POST(req: NextRequest) {
             agree_count: agreeCount,
             disagree_count: disagreeCount,
             category: item.category || 'general',
+            user_id: seedUserId,
           },
         ])
         .select('id, title, agree_label, disagree_label')
