@@ -21,6 +21,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '認証エラー：合言葉が一致しません' }, { status: 401 });
     }
 
+    const seedUserId = process.env.ADMIN_SEED_USER_ID?.trim();
+    if (!seedUserId) {
+      return NextResponse.json(
+        { error: 'ADMIN_SEED_USER_ID が未設定のためコメントを登録できません' },
+        { status: 500 }
+      );
+    }
+
     const body = await req.json();
     const rawItems = Array.isArray(body) ? body : body?.items;
 
@@ -71,7 +79,7 @@ export async function POST(req: NextRequest) {
 
       const commentsToInsert: {
         question_id: string;
-        user_id: null;
+        user_id: string;
         content: string;
         choice: 'agree' | 'disagree';
         likes_count: number;
@@ -83,7 +91,7 @@ export async function POST(req: NextRequest) {
           .forEach((content) => {
             commentsToInsert.push({
               question_id: qData.id,
-              user_id: null,
+              user_id: seedUserId,
               content: content.trim(),
               choice: 'agree',
               likes_count: Math.floor(Math.random() * 5) + 1,
@@ -97,7 +105,7 @@ export async function POST(req: NextRequest) {
           .forEach((content) => {
             commentsToInsert.push({
               question_id: qData.id,
-              user_id: null,
+              user_id: seedUserId,
               content: content.trim(),
               choice: 'disagree',
               likes_count: Math.floor(Math.random() * 5) + 1,
