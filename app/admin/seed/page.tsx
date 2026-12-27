@@ -2,13 +2,15 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { Copy, Check, Sparkles, Share2, ArrowLeft, AlertCircle } from 'lucide-react';
+import { Copy, Check, Sparkles, Share2, ArrowLeft, AlertCircle, ExternalLink } from 'lucide-react';
 
 interface CreatedQuestion {
   id: string;
   title: string;
   agree_label: string;
   disagree_label: string;
+  quote_text?: string;
+  source_url?: string;
 }
 
 const SECRET_STORAGE_KEY = 'commoniche_admin_seed_secret';
@@ -21,6 +23,8 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
 - disagree_count: X上の反応をもとにした反対側の票数目安（10〜80の整数）
 - agree_comments: 賛成派の代表的な意見の要約（2件・配列・各35〜55文字で結論と理由を入れる）
 - disagree_comments: 反対派の代表的な意見の要約（2件・配列・各35〜55文字で結論と理由を入れる）
+- quote_text: Xで話題の元投稿を引用リポストする時の短いコメント（リンクは入れず60〜100文字。最後に「みんなどっち派？投票リンクはリプ欄へ👇」のように誘導する）
+- source_url: 元になったXの投稿URL（正確なURLがわかる場合のみ。わからなければ空文字""）
 
 出力例:
 [
@@ -37,7 +41,9 @@ const GROK_PROMPT = `今日、日本のXで賛否両論になっている話題�
     "disagree_comments": [
       "地方や少数意見の受け皿が減り民意が反映されにくい",
       "定数よりも議員特権や制度改革を先に議論すべき"
-    ]
+    ],
+    "quote_text": "これ結構意見割れてるね。コスト削減か、地方や少数意見の維持か、みんなどっち派？投票リンクはリプ欄へ👇",
+    "source_url": "https://x.com/..."
   }
 ]`;
 
@@ -143,7 +149,6 @@ function extractStringByKey(block: string, key: string): string {
 }
 
 function rescueObjectsByPattern(text: string): any[] {
-  // "title" を起点にオブジェクト境界をざっくり分割
   const parts = text.split(/(?="?\s*title"?\s*:)/);
   const items: any[] = [];
 
@@ -162,6 +167,8 @@ function rescueObjectsByPattern(text: string): any[] {
       disagree_count: extractNumberByKey(part, 'disagree_count', 50),
       agree_comments: extractStringArrayByKey(part, 'agree_comments'),
       disagree_comments: extractStringArrayByKey(part, 'disagree_comments'),
+      quote_text: extractStringByKey(part, 'quote_text'),
+      source_url: extractStringByKey(part, 'source_url'),
     });
   }
 
@@ -199,7 +206,6 @@ function extractJsonArray(raw: string): {
     const items = Array.isArray(parsed) ? parsed : [parsed];
     return { items, rescuedCount: 0, failedChunks: 0 };
   } catch (arrayErr: any) {
-    // 1. オブジェクト単位のJSON.parse救済
     const inner = cleaned.startsWith('[') && cleaned.endsWith(']') ? cleaned.slice(1, -1) : cleaned;
     const chunks: string[] = [];
     let depth = 0;
@@ -251,7 +257,6 @@ function extractJsonArray(raw: string): {
       return { items, rescuedCount: items.length, failedChunks };
     }
 
-    // 2. 最終手段：キー単位で直接抽出
     const patternItems = rescueObjectsByPattern(cleaned);
     if (patternItems.length > 0) {
       return { items: patternItems, rescuedCount: patternItems.length, failedChunks: 0 };
@@ -270,6 +275,7 @@ export default function AdminSeedPage() {
   const [createdList, setCreatedList] = useState<CreatedQuestion[]>([]);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copiedQuoteId, setCopiedQuoteId] = useState<string | null>(null);
 
   useEffect(() => {
     try {
@@ -356,6 +362,17 @@ export default function AdminSeedPage() {
       setTimeout(() => setCopiedId(null), 2000);
     } catch {
       alert(url);
+    }
+  };
+
+  const handleCopyQuote = async (q: CreatedQuestion) => {
+    const text = q.quote_text || 'これみんなどっち派？投票リンクはリプ欄へ👇';
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedQuoteId(q.id);
+      setTimeout(() => setCopiedQuoteId(null), 2000);
+    } catch {
+      alert(text);
     }
   };
 
@@ -473,7 +490,31 @@ export default function AdminSeedPage() {
                   <span>/</span>
                   <span>❌ {q.disagree_label}</span>
                 </div>
+
+                {q.quote_text && (
+                  <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2.5 text-[11px] text-slate-300 leading-relaxed">
+                    {q.quote_text}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-2 gap-2">
+                  <button
+                    onClick={() => handleCopyQuote(q)}
+                    className="py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                  >
+                    {copiedQuoteId === q.id ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-300" />
+                        <span>引用文コピー済</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>引用文をコピー</span>
+                      </>
+                    )}
+                  </button>
+
                   <button
                     onClick={() => handleCopyLink(q)}
                     className="py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
@@ -481,21 +522,36 @@ export default function AdminSeedPage() {
                     {copiedId === q.id ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span className="text-emerald-400">コピー済</span>
+                        <span className="text-emerald-400">リンク済</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>リンクをコピー</span>
+                        <span>お題リンク</span>
                       </>
                     )}
                   </button>
+                </div>
+
+                <div className={`grid gap-2 ${q.source_url && /^https?:\/\//.test(q.source_url) ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                  {q.source_url && /^https?:\/\//.test(q.source_url) && (
+                    <a
+                      href={q.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-2 bg-slate-950 hover:bg-slate-800 border border-slate-700 text-sky-300 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>元ポストを開く</span>
+                    </a>
+                  )}
+
                   <button
                     onClick={() => handleOpenX(q)}
-                    className="py-2 bg-indigo-600/90 hover:bg-indigo-500 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
+                    className="py-2 bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 transition"
                   >
                     <Share2 className="w-3.5 h-3.5" />
-                    <span>Xで投稿</span>
+                    <span>通常X投稿</span>
                   </button>
                 </div>
               </div>

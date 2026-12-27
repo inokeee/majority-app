@@ -9,6 +9,8 @@ interface SeedItem {
   disagree_count?: number;
   agree_comments?: string[];
   disagree_comments?: string[];
+  quote_text?: string;
+  source_url?: string;
   category?: string;
 }
 
@@ -45,7 +47,14 @@ export async function POST(req: NextRequest) {
     }
 
     const supabase = createClient(supabaseUrl, supabaseKey);
-    const created: { id: string; title: string; agree_label: string; disagree_label: string }[] = [];
+    const created: {
+      id: string;
+      title: string;
+      agree_label: string;
+      disagree_label: string;
+      quote_text: string;
+      source_url: string;
+    }[] = [];
     const commentErrors: { questionId: string; message: string }[] = [];
     let insertedCommentsCount = 0;
 
@@ -128,7 +137,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      created.push(qData);
+      created.push({
+        ...qData,
+        quote_text: typeof item.quote_text === 'string' ? item.quote_text.trim() : '',
+        source_url: typeof item.source_url === 'string' ? item.source_url.trim() : '',
+      });
     }
 
     return NextResponse.json({
