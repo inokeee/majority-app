@@ -191,6 +191,12 @@ function MainFeed() {
     } catch {}
   };
 
+  const trackedKey = `commoniche_tracked_${new Date().toISOString().slice(0, 10)}`;
+  if (!sessionStorage.getItem(trackedKey)) {
+    sessionStorage.setItem(trackedKey, '1');
+    // 上記の visitorId 生成 & fetch('/api/track-visit', ...) を実行
+  }
+
   const claimPendingQuestionsIfLoggedIn = async (accessToken: string | undefined, loggedInUid: string) => {
     try {
       const raw = localStorage.getItem(PENDING_QUESTIONS_KEY);
@@ -244,6 +250,19 @@ function MainFeed() {
       const { data: { session } } = await supabase.auth.getSession();
       const currentUid = session?.user?.id || null;
       setUserId(currentUid);
+      try {
+          const VISITOR_KEY = 'commoniche_visitor_id';
+          let visitorId = localStorage.getItem(VISITOR_KEY);
+          if (!visitorId) {
+            visitorId = crypto.randomUUID();
+            localStorage.setItem(VISITOR_KEY, visitorId);
+          }
+          fetch('/api/track-visit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ visitorId, userId: currentUid, path: '/' }),
+          }).catch(() => {});
+        } catch {}
 
       if (currentUid) {
         await claimPendingQuestionsIfLoggedIn(session?.access_token, currentUid);
@@ -367,13 +386,10 @@ function MainFeed() {
 
     if (userId) {
       const dbOption = type === 'agree' ? 'A' : 'B';
-      const { error: voteError } = await supabase.from('user_votes').upsert(
+      await supabase.from('user_votes').upsert(
         [{ user_id: userId, question_id: currentQ.id, selected_option: dbOption }],
         { onConflict: 'user_id,question_id' }
       );
-      if (voteError) {
-        console.error('user_votes upsert error:', voteError);
-      }
 
       const selectedScores = type === 'agree' 
         ? (currentQ.option_a_scores || { axis1: 0, axis2: 0, axis3: 0 })
