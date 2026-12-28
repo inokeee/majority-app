@@ -190,13 +190,7 @@ function MainFeed() {
       sessionStorage.setItem(LIKED_COMMENTS_KEY, JSON.stringify(nextLiked));
     } catch {}
   };
-
-  const trackedKey = `commoniche_tracked_${new Date().toISOString().slice(0, 10)}`;
-  if (!sessionStorage.getItem(trackedKey)) {
-    sessionStorage.setItem(trackedKey, '1');
-    // 上記の visitorId 生成 & fetch('/api/track-visit', ...) を実行
-  }
-
+  
   const claimPendingQuestionsIfLoggedIn = async (accessToken: string | undefined, loggedInUid: string) => {
     try {
       const raw = localStorage.getItem(PENDING_QUESTIONS_KEY);
