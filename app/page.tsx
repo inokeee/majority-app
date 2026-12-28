@@ -367,10 +367,13 @@ function MainFeed() {
 
     if (userId) {
       const dbOption = type === 'agree' ? 'A' : 'B';
-      await supabase.from('user_votes').upsert(
+      const { error: voteError } = await supabase.from('user_votes').upsert(
         [{ user_id: userId, question_id: currentQ.id, selected_option: dbOption }],
         { onConflict: 'user_id,question_id' }
       );
+      if (voteError) {
+        console.error('user_votes upsert error:', voteError);
+      }
 
       const selectedScores = type === 'agree' 
         ? (currentQ.option_a_scores || { axis1: 0, axis2: 0, axis3: 0 })

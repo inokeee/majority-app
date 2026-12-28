@@ -287,11 +287,15 @@ export default function AnalyticsPage() {
 
     const userId = session.user.id;
 
-    const { data: profileData } = await supabase
+    const { data: profileData, error: profileError } = await supabase
       .from('profiles')
       .select('total_axis_scores')
       .eq('id', userId)
       .single();
+
+    if (profileError) {
+      console.error('profiles fetch error:', profileError);
+    }
 
     if (profileData?.total_axis_scores) {
       setAxisScores({
@@ -301,25 +305,46 @@ export default function AnalyticsPage() {
       });
     }
 
-    const { data: votesData, error } = await supabase
+    // 1. user_votes から自分の投票履歴を取得
+    const { data: votesData, error: votesError } = await supabase
       .from('user_votes')
-      .select(`
-        selected_option,
-        questions (
-          id,
-          agree_count,
-          disagree_count
-        )
-      `)
+      .select('question_id, selected_option')
       .eq('user_id', userId);
+
+    if (votesError) {
+      console.error('user_votes fetch error:', votesError);
+    }
 
     let grandTotal = 0;
     let grandMajority = 0;
 
-    if (votesData && !error) {
-      votesData.forEach((vote: any) => {
-        const q = vote.questions;
-        if (!q || !vote.selected_option) return;
+    if (votesData && votesData.length > 0) {
+      const questionIds = Array.from(
+        new Set(votesData.map((v) => v.question_id).filter(Boolean))
+      );
+
+      // 2. 対応する questions の賛成/反対カウントを取得
+      const { data: questionsData, error: questionsError } = await supabase
+        .from('questions')
+        .select('id, agree_count, disagree_count')
+        .in('id', questionIds);
+
+      if (questionsError) {
+        console.error('questions fetch error:', questionsError);
+      }
+
+      const questionMap = new Map<
+        string,
+        { id: string; agree_count: number | null; disagree_count: number | null }
+      >();
+      questionsData?.forEach((q) => {
+        questionMap.set(q.id, q);
+      });
+
+      votesData.forEach((vote) => {
+        if (!vote.question_id || !vote.selected_option) return;
+        const q = questionMap.get(vote.question_id);
+        if (!q) return;
 
         grandTotal += 1;
 
